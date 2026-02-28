@@ -1,0 +1,35 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    ports:
+      - "${PORT:-5000}:5000"
+    environment:
+      MODEL_PATH: /app/models/weights/offroad_best_model_fast.pth
+      DEVICE:     auto
+      LOG_LEVEL:  INFO
+      MAX_UPLOAD_MB: "32"
+      ALLOWED_ORIGINS: "*"
+      # SECRET_KEY: change-me-in-production
+    volumes:
+      - ./models/weights:/app/models/weights:ro
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout:  10s
+      retries:  3
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

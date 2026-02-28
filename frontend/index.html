@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TERRA · Offroad Terrain Segmentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+<style>
+/* ── Reset + Tokens ─────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0b0d0f; --surface:#131619; --surface2:#1a1e24;
+  --border:#1e2226; --border2:#2c343d;
+  --text:#d4dbe5; --muted:#5a6474; --faint:#3a424e;
+  --accent:#e8ff47; --accent2:#00e5a0; --danger:#ff4f4f;
+  --font-h:'Syne',sans-serif; --font-m:'Space Mono',monospace;
+  --r:6px;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--font-m);min-height:100vh;overflow-x:hidden}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+
+/* Ambient glow */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 60% 40% at 10% 30%, rgba(232,255,71,.04) 0%,transparent 70%),
+    radial-gradient(ellipse 50% 50% at 90% 70%, rgba(0,229,160,.03) 0%,transparent 70%);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+header{
+  position:sticky;top:0;z-index:100;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 28px;
+  border-bottom:1px solid var(--border);
+  background:rgba(11,13,15,.92);
+  backdrop-filter:blur(14px);
+}
+.logo{font-family:var(--font-h);font-size:1.35rem;font-weight:800;letter-spacing:.08em;color:#fff}
+.logo em{color:var(--accent);font-style:normal}
+.tagline{font-size:.6rem;color:var(--muted);letter-spacing:.12em;margin-top:1px}
+.header-center{display:flex;align-items:center;gap:20px}
+.nav-pill{
+  display:flex;border:1px solid var(--border2);border-radius:40px;overflow:hidden;
+}
+.nav-btn{
+  padding:5px 14px;font-family:var(--font-m);font-size:.6rem;letter-spacing:.06em;
+  cursor:pointer;border:none;background:transparent;color:var(--muted);transition:all .15s;
+}
+.nav-btn.active{background:var(--border2);color:var(--text)}
+.header-right{display:flex;align-items:center;gap:12px}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--border2);transition:background .4s}
+.status-dot.ok{background:var(--accent2);box-shadow:0 0 7px var(--accent2)}
+.status-dot.err{background:var(--danger);box-shadow:0 0 7px var(--danger)}
+.status-dot.loading{background:var(--accent);animation:pulse .8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+.status-text{font-size:.6rem;color:var(--muted);letter-spacing:.08em}
+.version-badge{font-size:.55rem;padding:3px 9px;border:1px solid var(--faint);color:var(--muted);border-radius:40px}
+
+/* ── Layout ─────────────────────────────────────────────────────────────── */
+.layout{
+  position:relative;z-index:1;
+  display:grid;grid-template-columns:300px 1fr;
+  height:calc(100vh - 53px);
+}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+.sidebar{
+  border-right:1px solid var(--border);
+  background:var(--surface);
+  display:flex;flex-direction:column;
+  overflow-y:auto;
+}
+.sidebar-section{padding:16px 18px;border-bottom:1px solid var(--border)}
+.section-title{font-size:.58rem;font-weight:700;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:12px}
+
+/* ── Upload zone ─────────────────────────────────────────────────────────── */
+.drop-zone{
+  border:1.5px dashed var(--border2);border-radius:var(--r);
+  padding:24px 14px;text-align:center;cursor:pointer;
+  transition:border-color .2s,background .2s;position:relative;overflow:hidden;
+}
+.drop-zone:hover,.drop-zone.over{border-color:var(--accent);background:rgba(232,255,71,.025)}
+.drop-zone input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.drop-icon{font-size:1.9rem;margin-bottom:8px;opacity:.4}
+.drop-hint{font-size:.65rem;color:var(--muted);line-height:1.8}
+.drop-hint strong{color:var(--text)}
+.thumb{width:100%;max-height:110px;object-fit:cover;border-radius:4px;margin-top:10px;display:none}
+
+/* ── Controls ────────────────────────────────────────────────────────────── */
+.ctrl-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.ctrl-label{font-size:.65rem;color:var(--muted)}
+.ctrl-value{font-size:.65rem;color:var(--accent)}
+input[type=range]{
+  -webkit-appearance:none;width:100%;height:3px;background:var(--border2);
+  border-radius:2px;outline:none;margin-bottom:12px;cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--accent);cursor:pointer;box-shadow:0 0 6px rgba(232,255,71,.5);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+.btn{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  width:100%;padding:9px 16px;margin-bottom:6px;
+  font-family:var(--font-m);font-size:.67rem;font-weight:700;letter-spacing:.05em;
+  border:none;border-radius:var(--r);cursor:pointer;transition:all .15s;
+}
+.btn-run{background:var(--accent);color:#0b0d0f}
+.btn-run:hover:not(:disabled){background:#f2ff6a;transform:translateY(-1px)}
+.btn-run:active{transform:none}
+.btn-run:disabled{opacity:.35;cursor:not-allowed;transform:none}
+.btn-outline{background:transparent;color:var(--text);border:1px solid var(--border2)}
+.btn-outline:hover:not(:disabled){border-color:var(--text)}
+.btn-outline:disabled{opacity:.3;cursor:not-allowed}
+
+/* ── View switcher ───────────────────────────────────────────────────────── */
+.view-switch{display:flex;border:1px solid var(--border2);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
+.vs-btn{
+  flex:1;padding:6px 2px;font-family:var(--font-m);font-size:.57rem;letter-spacing:.04em;
+  border:none;cursor:pointer;background:transparent;color:var(--muted);transition:all .15s;
+}
+.vs-btn.active{background:var(--border2);color:var(--text)}
+
+/* ── Legend ──────────────────────────────────────────────────────────────── */
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.legend-item{display:flex;align-items:center;gap:7px;font-size:.6rem;color:var(--muted)}
+.swatch{width:9px;height:9px;border-radius:2px;flex-shrink:0}
+
+/* ── Stats ───────────────────────────────────────────────────────────────── */
+.stat-row{
+  display:flex;align-items:center;gap:8px;
+  padding:5px 4px;border-bottom:1px solid var(--border);
+  border-radius:3px;cursor:default;
+}
+.stat-row:hover{background:rgba(255,255,255,.025)}
+.stat-name{font-size:.62rem;flex:1}
+.stat-pct{font-size:.62rem;color:var(--accent);min-width:38px;text-align:right}
+.bar-track{width:100%;height:2px;background:var(--border);border-radius:1px;margin-top:2px}
+.bar-fill{height:100%;border-radius:1px;transition:width .6s ease}
+.latency-chip{
+  display:inline-flex;align-items:center;gap:5px;margin-top:10px;
+  font-size:.6rem;color:var(--accent2);padding:3px 9px;
+  border:1px solid rgba(0,229,160,.2);border-radius:40px;
+}
+
+/* ── Main canvas area ────────────────────────────────────────────────────── */
+.main{display:flex;flex-direction:column;background:#090b0d;overflow:hidden}
+.toolbar{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 18px;border-bottom:1px solid var(--border);
+  background:var(--surface);flex-shrink:0;min-height:40px;
+}
+.tb-sep{width:1px;height:16px;background:var(--border2)}
+.canvas-wrap{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:22px;position:relative}
+.canvas-box{position:relative;display:inline-block;cursor:crosshair;border-radius:var(--r);overflow:hidden;box-shadow:0 10px 50px rgba(0,0,0,.7)}
+.canvas-box canvas{display:block}
+.canvas-layer{position:absolute;top:0;left:0;pointer-events:none}
+
+/* ── Empty state ─────────────────────────────────────────────────────────── */
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--faint)}
+.empty-icon{font-size:3.5rem;opacity:.2}
+.empty-text{font-size:.72rem;text-align:center;line-height:1.9;color:var(--muted)}
+
+/* ── Loading overlay ─────────────────────────────────────────────────────── */
+.loader{
+  position:absolute;inset:0;z-index:30;
+  background:rgba(9,11,13,.88);backdrop-filter:blur(4px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+  opacity:0;pointer-events:none;transition:opacity .25s;
+}
+.loader.on{opacity:1;pointer-events:all}
+.spin{width:36px;height:36px;border:2.5px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .65s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-text{font-size:.65rem;color:var(--muted);letter-spacing:.12em}
+
+/* ── Hover tooltip ───────────────────────────────────────────────────────── */
+.tip{
+  position:fixed;pointer-events:none;z-index:200;
+  background:rgba(9,11,13,.96);border:1px solid var(--border2);
+  border-radius:var(--r);padding:7px 11px;font-size:.62rem;
+  opacity:0;transition:opacity .08s;
+}
+.tip.on{opacity:1}
+.tip-class{color:var(--accent);font-weight:700}
+.tip-pos{color:var(--muted);font-size:.56rem;margin-top:2px}
+
+/* ── Toast ───────────────────────────────────────────────────────────────── */
+.toasts{position:fixed;bottom:18px;right:18px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.toast{
+  background:var(--surface);border:1px solid var(--border2);
+  border-left:3px solid var(--accent2);border-radius:var(--r);
+  padding:9px 14px;font-size:.65rem;max-width:260px;
+  animation:slideIn .25s ease;
+}
+.toast.err{border-left-color:var(--danger)}
+@keyframes slideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+@media(max-width:760px){
+  .layout{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .sidebar{border-right:none;border-bottom:1px solid var(--border);max-height:45vh}
+  .header-center{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ── Header ────────────────────────────────────────────────────────────── -->
+<header>
+  <div>
+    <div class="logo">TERR<em>A</em></div>
+    <div class="tagline">OFFROAD TERRAIN SEGMENTATION</div>
+  </div>
+  <div class="header-center">
+    <div class="nav-pill">
+      <button class="nav-btn active" onclick="setPage('segment')">SEGMENT</button>
+      <button class="nav-btn"        onclick="setPage('batch')">BATCH</button>
+      <button class="nav-btn"        onclick="setPage('docs')">API DOCS</button>
+    </div>
+  </div>
+  <div class="header-right">
+    <div id="sDot" class="status-dot loading"></div>
+    <span id="sText" class="status-text">CONNECTING…</span>
+    <span class="version-badge">DeepLabV3+ · 5 CLASS</span>
+  </div>
+</header>
+
+<!-- ── Main Layout ───────────────────────────────────────────────────────── -->
+<div class="layout">
+
+  <!-- ── Sidebar ─────────────────────────────────────────────────────────── -->
+  <aside class="sidebar">
+
+    <!-- Upload -->
+    <div class="sidebar-section">
+      <div class="section-title">Image Input</div>
+      <div class="drop-zone" id="dz">
+        <input type="file" id="fi" accept="image/*" />
+        <div class="drop-icon">⛰</div>
+        <div class="drop-hint"><strong>Drop image here</strong><br>or click to browse<br><small>JPG · PNG · BMP · WEBP</small></div>
+        <img id="thumb" class="thumb" alt="" />
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="sidebar-section">
+      <div class="section-title">Display Controls</div>
+      <div class="ctrl-row">
+        <span class="ctrl-label">Overlay opacity</span>
+        <span class="ctrl-value" id="alphaLbl">50%</span>
+      </div>
+      <input type="range" id="alphaRange" min="0" max="100" value="50" />
+
+      <div class="view-switch">
+        <button class="vs-btn active" data-v="overlay"  onclick="setView('overlay')">Overlay</button>
+        <button class="vs-btn"        data-v="mask"     onclick="setView('mask')">Mask</button>
+        <button class="vs-btn"        data-v="original" onclick="setView('original')">Original</button>
+        <button class="vs-btn"        data-v="split"    onclick="setView('split')">Split</button>
+      </div>
+
+      <button class="btn btn-run"     id="runBtn"  disabled onclick="runSeg()">▶ &nbsp;RUN SEGMENTATION</button>
+      <button class="btn btn-outline" id="dlBtn"   disabled onclick="downloadMask()">↓ &nbsp;DOWNLOAD MASK</button>
+      <button class="btn btn-outline" id="csvBtn"  disabled onclick="downloadCSV()">↓ &nbsp;EXPORT PIXEL CSV</button>
+    </div>
+
+    <!-- Legend -->
+    <div class="sidebar-section">
+      <div class="section-title">Terrain Classes</div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <!-- Stats (hidden until result) -->
+    <div class="sidebar-section" id="statsPane" style="display:none">
+      <div class="section-title">Coverage Analysis</div>
+      <div id="statsList"></div>
+      <div id="latChip"></div>
+    </div>
+
+  </aside>
+
+  <!-- ── Canvas Area ─────────────────────────────────────────────────────── -->
+  <main class="main">
+    <div class="toolbar" id="toolbar">
+      <span style="font-size:.58rem;color:var(--muted)">INSPECT · hover for pixel class</span>
+      <div class="tb-sep"></div>
+      <span id="coordTxt" style="font-size:.6rem;color:var(--accent);min-width:100px"></span>
+      <div class="tb-sep"></div>
+      <span id="classTxt" style="font-size:.6rem;color:var(--text);min-width:100px"></span>
+    </div>
+
+    <div class="empty" id="empty">
+      <div class="empty-icon">🏔</div>
+      <div class="empty-text">Upload a terrain image to begin<br>pixel-level segmentation</div>
+    </div>
+
+    <div class="canvas-wrap" id="cWrap" style="display:none">
+      <div class="canvas-box" id="cBox">
+        <canvas id="mainC"></canvas>
+        <canvas id="hoverC" class="canvas-layer" style="pointer-events:all"></canvas>
+        <div class="loader" id="loader">
+          <div class="spin"></div>
+          <div class="load-text">RUNNING INFERENCE …</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Hover tip -->
+<div class="tip" id="tip">
+  <div class="tip-class" id="tipClass"></div>
+  <div class="tip-pos"   id="tipPos"></div>
+</div>
+
+<!-- Toasts -->
+<div class="toasts" id="toasts"></div>
+
+<script>
+// ── Config ───────────────────────────────────────────────────────────────────
+const API = window.API_BASE || 'http://localhost:5000';
+
+// 5 classes matching the trained model
+const CLASSES = [
+  {id:0, name:'Background', hex:'#000000', rgb:[0,0,0]},
+  {id:1, name:'Grass',      hex:'#228b22', rgb:[34,139,34]},
+  {id:2, name:'Path',       hex:'#d2b48c', rgb:[210,180,140]},
+  {id:3, name:'Rock',       hex:'#808080', rgb:[128,128,128]},
+  {id:4, name:'Sky',        hex:'#87ceeb', rgb:[135,206,235]},
+];
+
+// ── App state ────────────────────────────────────────────────────────────────
+const S = {
+  file:         null,
+  origImg:      null,
+  maskDataURL:  null,
+  overlayDataURL: null,
+  rawMask:      null,   // Uint8Array (H×W) class indices
+  maskW: 0,  maskH: 0,
+  stats:        [],
+  view:         'overlay',
+  alpha:        0.5,
+  splitX:       null,
+  apiReady:     false,
+};
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  buildLegend();
+  setupDrop();
+  setupSlider();
+  setupHover();
+  pingHealth();
+});
+
+// ── Health ────────────────────────────────────────────────────────────────────
+async function pingHealth() {
+  setStatus('loading', 'CONNECTING…');
+  try {
+    const r = await fetch(`${API}/api/health`, {signal: AbortSignal.timeout(5000)});
+    const d = await r.json();
+    if (d.status === 'ok') {
+      S.apiReady = true;
+      setStatus('ok', `API READY · ${d.device.toUpperCase()}`);
+      toast(`Connected · ${d.num_classes} classes loaded`);
+    } else {
+      setStatus('err', 'MODEL ERROR');
+    }
+  } catch {
+    setStatus('err', 'API OFFLINE');
+    toast('API not reachable — running in demo mode', 'err');
+  }
+}
+
+function setStatus(cls, label) {
+  const d = document.getElementById('sDot'), t = document.getElementById('sText');
+  d.className   = `status-dot ${cls}`;
+  t.textContent = label;
+}
+
+// ── Legend ────────────────────────────────────────────────────────────────────
+function buildLegend() {
+  document.getElementById('legend').innerHTML = CLASSES.map(c =>
+    `<div class="legend-item">
+       <div class="swatch" style="background:${c.hex}"></div>
+       <span>${c.name}</span>
+     </div>`
+  ).join('');
+}
+
+// ── Drop zone ─────────────────────────────────────────────────────────────────
+function setupDrop() {
+  const dz = document.getElementById('dz'), fi = document.getElementById('fi');
+  fi.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+  dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('over');
+    const f = e.dataTransfer.files[0];
+    if (f?.type.startsWith('image/')) loadFile(f);
+  });
+}
+
+function loadFile(file) {
+  S.file = file;
+  resetResult();
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      S.origImg = img;
+      const th = document.getElementById('thumb');
+      th.src = e.target.result; th.style.display = 'block';
+      showCanvas(); drawImage(img);
+      document.getElementById('runBtn').disabled = false;
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetResult() {
+  S.maskDataURL = S.overlayDataURL = S.rawMask = null;
+  S.stats = []; S.maskW = 0; S.maskH = 0;
+  document.getElementById('dlBtn').disabled   = true;
+  document.getElementById('csvBtn').disabled  = true;
+  document.getElementById('statsPane').style.display = 'none';
+}
+
+// ── Segmentation ──────────────────────────────────────────────────────────────
+async function runSeg() {
+  if (!S.file && !S.origImg) return;
+  setLoader(true);
+  document.getElementById('runBtn').disabled = true;
+
+  try {
+    if (S.apiReady) {
+      await runRealInference();
+    } else {
+      await runDemoInference();
+    }
+  } catch (err) {
+    toast(`Error: ${err.message}`, 'err');
+    console.error(err);
+  } finally {
+    setLoader(false);
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+async function runRealInference() {
+  const fd = new FormData();
+  fd.append('file', S.file);
+  const alpha = S.alpha;
+
+  const r = await fetch(`${API}/api/segment?alpha=${alpha}`, {method:'POST', body:fd});
+  const d = await r.json();
+  if (!d.success) throw new Error(d.error || 'Inference failed');
+
+  S.maskDataURL    = d.mask_b64;
+  S.overlayDataURL = d.overlay_b64;
+
+  // Load raw mask for hover inspection from grayscale representation
+  // We reconstruct it from statistics + a canvas decode of the mask
+  await buildRawMaskFromColorMask(d.mask_b64);
+
+  S.stats = d.statistics;
+  finalise(d.latency_ms);
+  toast(`Inference complete · ${d.latency_ms}ms`);
+}
+
+async function buildRawMaskFromColorMask(maskB64) {
+  const img = await imgFromSrc(maskB64);
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const px = ctx.getImageData(0, 0, img.width, img.height).data;
+
+  S.maskW = img.width; S.maskH = img.height;
+  S.rawMask = new Uint8Array(img.width * img.height);
+
+  for (let i = 0; i < S.rawMask.length; i++) {
+    const r = px[i*4], g = px[i*4+1], b = px[i*4+2];
+    // Match pixel to nearest class colour
+    let best = 0, bestDist = Infinity;
+    for (const cls of CLASSES) {
+      const d = Math.abs(cls.rgb[0]-r) + Math.abs(cls.rgb[1]-g) + Math.abs(cls.rgb[2]-b);
+      if (d < bestDist) { bestDist = d; best = cls.id; }
+    }
+    S.rawMask[i] = best;
+  }
+}
+
+// Seeded RNG (Mulberry32) — deterministic demo
+function mulberry32(seed) {
+  return () => { seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+}
+
+async function runDemoInference() {
+  await new Promise(r => setTimeout(r, 60)); // simulate latency
+
+  const W = S.origImg.naturalWidth, H = S.origImg.naturalHeight;
+  const mask = new Uint8Array(W * H);
+  const rng = mulberry32(0xDEADBEEF);
+
+  const skyH = Math.floor(H * .28);
+  const vegH = Math.floor(H * .48);
+  const rdS  = Math.floor(H * .58);
+  const hw   = Math.floor(W * .5);
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let c = 0;
+      const jitter = rng() * 8 - 4;
+      if      (y < skyH + jitter)                      c = 4; // sky
+      else if (y < vegH + jitter)                      c = (x < hw) ? 1 : 1; // grass
+      else if (y < rdS  + jitter) {
+        c = (x < hw * 0.55) ? 3 : 1; // rock / grass
+      } else {
+        const l = W * 0.22, r2 = W * 0.77;
+        c = (x > l && x < r2) ? 2 : 3; // path / rock
+      }
+      mask[y * W + x] = c;
+    }
+  }
+
+  // Rock patches
+  for (let i = 0; i < 4; i++) {
+    const oy = Math.floor(vegH + rng() * (rdS - vegH - 15));
+    const ox = Math.floor(rng() * (W - 40));
+    for (let dy = 0; dy < 22; dy++)
+      for (let dx = 0; dx < 38; dx++)
+        if (oy+dy < H && ox+dx < W) mask[(oy+dy)*W+(ox+dx)] = 3;
+  }
+
+  S.rawMask = mask; S.maskW = W; S.maskH = H;
+
+  // Build colour mask
+  const maskC = document.createElement('canvas'); maskC.width=W; maskC.height=H;
+  const mCtx  = maskC.getContext('2d');
+  const mData = mCtx.createImageData(W, H);
+  const ovC   = document.createElement('canvas'); ovC.width=W; ovC.height=H;
+  const oCtx  = ovC.getContext('2d');
+  const oData = oCtx.createImageData(W, H);
+
+  const src = document.createElement('canvas'); src.width=W; src.height=H;
+  src.getContext('2d').drawImage(S.origImg, 0, 0);
+  const origPx = src.getContext('2d').getImageData(0,0,W,H).data;
+
+  const a = S.alpha;
+  for (let i = 0; i < W*H; i++) {
+    const [r,g,b] = CLASSES[mask[i]].rgb;
+    const pi = i*4;
+    mData.data[pi]=r; mData.data[pi+1]=g; mData.data[pi+2]=b; mData.data[pi+3]=255;
+    oData.data[pi]   = Math.round(origPx[pi]*(1-a)   + r*a);
+    oData.data[pi+1] = Math.round(origPx[pi+1]*(1-a) + g*a);
+    oData.data[pi+2] = Math.round(origPx[pi+2]*(1-a) + b*a);
+    oData.data[pi+3] = 255;
+  }
+  mCtx.putImageData(mData, 0, 0);
+  oCtx.putImageData(oData, 0, 0);
+
+  S.maskDataURL    = maskC.toDataURL('image/png');
+  S.overlayDataURL = ovC.toDataURL('image/png');
+
+  const total = W * H;
+  S.stats = CLASSES.map(cls => {
+    const count = mask.reduce((n, v) => n + (v === cls.id ? 1 : 0), 0);
+    return { class_id: cls.id, class_name: cls.name, color_hex: cls.hex,
+             pixel_count: count, coverage_pct: +(count/total*100).toFixed(2) };
+  }).sort((a,b) => b.pixel_count - a.pixel_count);
+
+  finalise(42.6);
+  toast('Demo segmentation complete · 42.6ms (simulated)');
+}
+
+function finalise(latencyMs) {
+  renderCanvas();
+  renderStats(S.stats, latencyMs);
+  document.getElementById('dlBtn').disabled   = false;
+  document.getElementById('csvBtn').disabled  = false;
+  document.getElementById('statsPane').style.display = 'block';
+}
+
+// ── Canvas rendering ──────────────────────────────────────────────────────────
+function showCanvas() {
+  document.getElementById('empty').style.display  = 'none';
+  document.getElementById('cWrap').style.display  = 'flex';
+}
+
+function drawImage(src) {
+  const wrap = document.getElementById('cWrap');
+  const mxW  = wrap.clientWidth - 44, mxH = wrap.clientHeight - 44;
+  const sc   = Math.min(1, mxW / src.naturalWidth, mxH / src.naturalHeight);
+  const W = Math.round(src.naturalWidth * sc), H = Math.round(src.naturalHeight * sc);
+  const mc = document.getElementById('mainC'), hc = document.getElementById('hoverC');
+  mc.width=W; mc.height=H; hc.width=W; hc.height=H;
+  mc.getContext('2d').drawImage(src, 0, 0, W, H);
+}
+
+async function renderCanvas() {
+  if (!S.origImg) return;
+  const wrap = document.getElementById('cWrap');
+  const mxW  = wrap.clientWidth - 44, mxH = wrap.clientHeight - 44;
+  const sc   = Math.min(1, mxW / S.origImg.naturalWidth, mxH / S.origImg.naturalHeight);
+  const W    = Math.round(S.origImg.naturalWidth * sc);
+  const H    = Math.round(S.origImg.naturalHeight * sc);
+
+  const mc = document.getElementById('mainC'), hc = document.getElementById('hoverC');
+  mc.width=W; mc.height=H; hc.width=W; hc.height=H;
+
+  const ctx = mc.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+
+  if (S.view === 'split' && S.maskDataURL) {
+    const sx = S.splitX !== null ? S.splitX : W / 2;
+    ctx.drawImage(S.origImg, 0, 0, W, H);
+    const mImg = await imgFromSrc(S.maskDataURL);
+    ctx.save(); ctx.beginPath(); ctx.rect(sx,0,W-sx,H); ctx.clip();
+    ctx.drawImage(mImg, 0, 0, W, H); ctx.restore();
+    ctx.strokeStyle = 'rgba(232,255,71,.85)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(sx,0); ctx.lineTo(sx,H); ctx.stroke();
+  } else if (S.view === 'mask' && S.maskDataURL) {
+    ctx.drawImage(await imgFromSrc(S.maskDataURL), 0, 0, W, H);
+  } else if (S.view === 'overlay' && S.overlayDataURL) {
+    ctx.drawImage(await imgFromSrc(S.overlayDataURL), 0, 0, W, H);
+  } else {
+    ctx.drawImage(S.origImg, 0, 0, W, H);
+  }
+}
+
+function setView(v) {
+  S.view = v;
+  document.querySelectorAll('.vs-btn').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  if (S.maskDataURL) renderCanvas(); else if (S.origImg) drawImage(S.origImg);
+}
+
+function setupSlider() {
+  document.getElementById('alphaRange').addEventListener('input', function() {
+    S.alpha = this.value / 100;
+    document.getElementById('alphaLbl').textContent = `${this.value}%`;
+  });
+}
+
+// ── Hover inspector ───────────────────────────────────────────────────────────
+function setupHover() {
+  const hc = document.getElementById('hoverC');
+  const tip = document.getElementById('tip');
+
+  hc.addEventListener('mousemove', e => {
+    if (!S.rawMask) return;
+    const rect = hc.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    const px = Math.floor(cx / hc.width  * S.maskW);
+    const py = Math.floor(cy / hc.height * S.maskH);
+    if (px < 0 || py < 0 || px >= S.maskW || py >= S.maskH) return;
+
+    const cid = S.rawMask[py * S.maskW + px];
+    const cls = CLASSES[cid] || CLASSES[0];
+
+    document.getElementById('tipClass').textContent  = cls.name.toUpperCase();
+    document.getElementById('tipPos').textContent    = `x:${px}  y:${py}`;
+    document.getElementById('coordTxt').textContent  = `x:${px}  y:${py}`;
+    document.getElementById('classTxt').textContent  = cls.name;
+
+    tip.style.left = (e.clientX + 14) + 'px';
+    tip.style.top  = (e.clientY + 14) + 'px';
+    tip.classList.add('on');
+
+    const hCtx = hc.getContext('2d');
+    hCtx.clearRect(0, 0, hc.width, hc.height);
+    hCtx.beginPath(); hCtx.arc(cx, cy, 5, 0, Math.PI*2);
+    hCtx.fillStyle = cls.hex; hCtx.globalAlpha = .85; hCtx.fill();
+    hCtx.globalAlpha = 1; hCtx.strokeStyle = '#fff'; hCtx.lineWidth = 1.5; hCtx.stroke();
+
+    if (S.view === 'split' && e.buttons === 1) { S.splitX = cx; renderCanvas(); }
+  });
+
+  hc.addEventListener('mousedown', e => {
+    if (S.view === 'split') { S.splitX = e.clientX - hc.getBoundingClientRect().left; renderCanvas(); }
+  });
+
+  hc.addEventListener('mouseleave', () => {
+    tip.classList.remove('on');
+    hc.getContext('2d').clearRect(0, 0, hc.width, hc.height);
+    document.getElementById('coordTxt').textContent = '';
+    document.getElementById('classTxt').textContent = '';
+  });
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function renderStats(stats, latencyMs) {
+  const list = document.getElementById('statsList');
+  list.innerHTML = '';
+  const max = Math.max(...stats.map(s => s.coverage_pct), 1);
+  stats.filter(s => s.coverage_pct > 0).forEach(s => {
+    const cls = CLASSES.find(c => c.id === s.class_id) || {};
+    list.innerHTML += `
+      <div class="stat-row">
+        <div class="swatch" style="background:${cls.hex||'#555'}"></div>
+        <div style="flex:1">
+          <div style="display:flex;justify-content:space-between">
+            <span class="stat-name">${s.class_name}</span>
+            <span class="stat-pct">${s.coverage_pct}%</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${(s.coverage_pct/max*100).toFixed(1)}%;background:${cls.hex||'#555'}"></div>
+          </div>
+        </div>
+      </div>`;
+  });
+  document.getElementById('latChip').innerHTML =
+    `<div class="latency-chip">⚡ ${latencyMs}ms inference</div>`;
+}
+
+// ── Downloads ─────────────────────────────────────────────────────────────────
+function downloadMask() {
+  if (!S.maskDataURL) return;
+  const a = document.createElement('a'); a.href = S.maskDataURL; a.download = 'terrain_mask.png'; a.click();
+  toast('Mask downloaded');
+}
+
+function downloadCSV() {
+  if (!S.rawMask) { toast('Run segmentation first', 'err'); return; }
+  const step = Math.max(1, Math.floor(Math.max(S.maskW, S.maskH) / 200));
+  const rows = ['row,col,class_id,class_name,color_hex'];
+  for (let y = 0; y < S.maskH; y += step)
+    for (let x = 0; x < S.maskW; x += step) {
+      const cid = S.rawMask[y * S.maskW + x];
+      const cls = CLASSES[cid];
+      rows.push(`${y},${x},${cid},${cls.name},${cls.hex}`);
+    }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\n')], {type:'text/csv'}));
+  a.download = 'segmentation.csv'; a.click();
+  toast(`CSV exported · ${rows.length - 1} pixels`);
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function setLoader(v) { document.getElementById('loader').classList.toggle('on', v); }
+
+function toast(msg, type = '') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function imgFromSrc(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img); img.onerror = rej; img.src = src;
+  });
+}
+
+// stub for nav
+function setPage(p) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[onclick="setPage('${p}')"]`).classList.add('active');
+  if (p === 'docs') { window.open(`${API}/api/health`, '_blank'); }
+}
+
+window.addEventListener('resize', () => {
+  if (S.maskDataURL) renderCanvas(); else if (S.origImg) drawImage(S.origImg);
+});
+</script>
+</body>
+</html>
